@@ -130,6 +130,10 @@ const preferredCategories = [
   "IT/과학",
   "문화/연예",
   "스포츠",
-  "생활/건강",
-  "지역",
 ];
+
+const retiredPublicCategories = new Set(["생활/건강", "지역"]);
+
+function isVisiblePublicCategory(category) {
+  return !retiredPublicCategories.has(category);
+}

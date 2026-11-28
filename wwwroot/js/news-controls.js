@@ -39,7 +39,7 @@ function renderPagination(totalItems) {
 }
 
 function renderCategoryFilters() {
-  const existingCategories = [...new Set(issues.map((issue) => issue.category).filter(Boolean))];
+  const existingCategories = [...new Set(issues.map(issue => issue.category).filter(category => category && isVisiblePublicCategory(category)))];
   const orderedCategories = preferredCategories.filter((category) => existingCategories.includes(category));
   const extraCategories = existingCategories
     .filter((category) => !preferredCategories.includes(category))
@@ -60,7 +60,7 @@ function renderPublisherFilter() {
   if (!publisherFilter) return;
 
   const currentValue = publisherFilter.value || "all";
-  const publisherNames = [...new Set(issues.flatMap(getPublisherNames))]
+  const publisherNames = [...new Set(getCategoryIssues("전체").flatMap(getPublisherNames))]
     .sort((a, b) => a.localeCompare(b, "ko"));
 
   publisherFilter.innerHTML = [
@@ -76,7 +76,7 @@ function renderTodayKeywords() {
   const todayKey = getKoreaDateKey(new Date());
   const keywordStats = new Map();
   const countedIssueKeys = new Set();
-  issues
+  getCategoryIssues("전체")
     .filter((issue) => getKoreaDateKey(getIssueDate(issue)) === todayKey)
     .forEach((issue) => {
       const issueKey = `${issue.source || ""}|${normalizeTitle(issue.title)}`;

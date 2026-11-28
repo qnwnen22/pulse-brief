@@ -4,6 +4,7 @@ const path = require("node:path");
 const { chromium } = require(path.resolve(path.dirname(process.execPath), "../node_modules/playwright"));
 
 const target = process.argv[2] || "http://127.0.0.1:4187";
+const visibleCategories = categories => categories.filter(item => !["생활/건강", "지역"].includes(item.category));
 const output = path.resolve(__dirname, "../publish/statistics-qa");
 fs.mkdirSync(output, { recursive: true });
 
@@ -22,7 +23,7 @@ fs.mkdirSync(output, { recursive: true });
     const sample = await page.evaluate(() => statisticsCache.get("7").data);
     assert.equal(await page.locator(".statistics-metrics .metric").count(), 4);
     assert.equal(await page.locator(".publisher-table tbody tr").count(), sample.publishers.length);
-    assert.equal(await page.locator(".category-table tbody tr").count(), sample.categories.length);
+    assert.equal(await page.locator(".category-table tbody tr").count(), visibleCategories(sample.categories).length);
     assert.ok(sample.isReady, "Statistics cache must be complete before release QA.");
     assert.ok(sample.areCategoriesReady, "Category statistics cache must be complete before release QA.");
     assert.ok(sample.arePublisherCategoriesReady, "Cross cache must be complete before release QA.");
@@ -36,8 +37,8 @@ fs.mkdirSync(output, { recursive: true });
         assert.ok(panel.x >= 0 && panel.x + panel.width <= width, `statistics panel is clipped at ${width}, ${period}`);
         const data = await page.evaluate(period => statisticsCache.get(period).data, period);
         assert.equal(data.categories.reduce((total, item) => total + item.count, 0), data.total, "Categories must count each article exactly once.");
-        assert.equal(await page.locator(".category-table tbody tr").count(), 9);
-        assert.equal(await page.locator(".category-change-table tbody tr").count(), period === "all" ? 0 : 9);
+        assert.equal(await page.locator(".category-table tbody tr").count(), visibleCategories(data.categories).length);
+        assert.equal(await page.locator(".category-change-table tbody tr").count(), period === "all" ? 0 : visibleCategories(data.categories).length);
         const publisherNames = data.publisherTrends.map(item => item.publisher);
         assert.equal(await page.locator("#statisticsPublisher option").count(), publisherNames.length);
         const beforeSelection = statisticsRequests;
@@ -55,11 +56,12 @@ fs.mkdirSync(output, { recursive: true });
           assert.ok(!(await page.locator(".publisher-category-matrix").isVisible()));
           const row = data.publisherCategories.at(-1);
           await page.locator("#statisticsCrossPublisher").selectOption(row.publisher);
-          assert.equal(await page.locator(".publisher-category-table tbody tr").count(), 9);
-          assert.deepEqual(await page.locator(".publisher-category-table tbody td:nth-child(2)").allTextContents(), row.categories.map(cell => `${cell.count.toLocaleString("ko-KR")}건`));
+          assert.equal(await page.locator(".publisher-category-table tbody tr").count(), visibleCategories(row.categories).length);
+          assert.deepEqual(await page.locator(".publisher-category-table tbody td:nth-child(2)").allTextContents(), visibleCategories(row.categories).map(cell => `${cell.count.toLocaleString("ko-KR")}건`));
         } else {
           assert.ok(await page.locator(".publisher-category-matrix").isVisible());
           assert.equal(await page.locator(".publisher-category-matrix-table tbody tr").count(), data.publishers.length);
+          assert.equal(await page.locator(".publisher-category-matrix-table thead th").count(), 2 + visibleCategories(data.categories).length);
         }
         const months = [...new Set(data.trend.map(point => point.date.slice(0, 7)))];
         assert.equal(await page.locator("#statisticsCalendarMonth option").count(), months.length);

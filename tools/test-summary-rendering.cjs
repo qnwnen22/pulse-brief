@@ -31,14 +31,20 @@ function render(feed, dailySummary, weeklySummary, category = "") {
     clearTimeout,
     scrollTo() {},
   };
+  function mockElement() {
+    return {
+      innerHTML: "", value: "", addEventListener() {}, querySelectorAll: () => [],
+      querySelector: () => null, classList: { add() {}, remove() {} },
+      appendChild(child) { this.innerHTML += child.innerHTML; },
+    };
+  }
   const document = {
     querySelector(selector) {
-      if (!elements.has(selector)) elements.set(selector, {
-        innerHTML: "", value: "", addEventListener() {}, querySelectorAll: () => [],
-      });
+      if (!elements.has(selector)) elements.set(selector, mockElement());
       return elements.get(selector);
     },
     querySelectorAll: () => [],
+    createElement: mockElement,
     addEventListener() {},
   };
   const context = vm.createContext({ document, console, URL, URLSearchParams, Intl, location, window });
@@ -77,15 +83,73 @@ const currentFeed = [{
   impact: 40, source: "Current publisher", articleCount: 1,
 }];
 
+const retired = ["생활/건강", "지역"];
+
 for (const feed of [[], currentFeed]) {
-  for (const category of dailyData.categories.map((item) => item.category)) {
+  for (const category of dailyData.categories.map(item => item.category).filter(category => !retired.includes(category))) {
     const page = render(feed, daily, weekly, category);
     assert.ok(page.text("#categorySummary").includes(dailyData.categories.find((item) => item.category === category).summary), `daily ${category}`);
     assert.ok(page.text("#weeklySummary").includes(weeklyData.categories.find((item) => item.category === category).summary), `weekly ${category}`);
-    assert.equal((page.html("#summaryCategoryTabs").match(/data-summary-category=/g) || []).length, 9);
+    assert.equal((page.html("#summaryCategoryTabs").match(/data-summary-category=/g) || []).length, 7);
     assert.ok(!page.html("#summaryStats").includes("NaN"));
   }
 }
+
+for (const category of retired) {
+  const page = render([], daily, weekly, category);
+  assert.equal(vm.runInContext('selectedSummaryCategories.weekly', page.context), "정치/정책");
+  assert.doesNotMatch(page.html("#summaryCategoryTabs"), /data-summary-category="(?:생활\/건강|지역)"/);
+  assert.doesNotMatch(page.html("#categorySummary"), /(?:생활\/건강|지역) 일간 이슈 요약/);
+  assert.doesNotMatch(page.html("#weeklySummary"), /(?:생활\/건강|지역) 주간 요약/);
+}
+const retiredFeedIssue = {
+  ...currentFeed[0], title: "Archived clinic article", category: "생활/건강", source: "Retired publisher",
+  publishers: ["Retired publisher"], summary: "unique-health-summary", keywords: ["healthkeyword"],
+  relatedLinks: [{ title: "Clinic original", source: "Retired publisher", url: "https://example.com/archived" }],
+};
+const feedPage = render([{ ...currentFeed[0], keywords: [] }, retiredFeedIssue], daily, weekly);
+function renderFeed(query) {
+  feedPage.context.testQuery = query;
+  vm.runInContext(`
+    renderCategoryFilters();
+    renderPublisherFilter();
+    searchInput.value = testQuery;
+    renderNews();
+  `, feedPage.context);
+}
+renderFeed("");
+assert.doesNotMatch(feedPage.html("#categoryFilters"), /생활\/건강/);
+assert.doesNotMatch(feedPage.html("#publisherFilter"), /Retired publisher/);
+assert.match(feedPage.html("#newsList"), /Current news/);
+assert.doesNotMatch(feedPage.html("#newsList"), /Archived clinic/);
+renderFeed("healthkeyword");
+assert.doesNotMatch(feedPage.html("#newsList"), /Archived clinic/);
+renderFeed("archived clinic");
+assert.match(feedPage.html("#newsList"), /Archived clinic/);
+assert.doesNotMatch(feedPage.html("#newsList"), /<span class="badge">생활\/건강<\/span>/);
+renderFeed("clinic original");
+assert.match(feedPage.html("#newsList"), /Archived clinic/);
+assert.equal(vm.runInContext('issues.length', feedPage.context), 2);
+
+const statsCategories = [
+  { category: "사회", count: 4, previousCount: 3, share: 40, changePercent: 33, shareChangePoints: 10 },
+  { category: "생활/건강", count: 4, previousCount: 4, share: 40, changePercent: 0, shareChangePoints: 0 },
+  { category: "지역", count: 2, previousCount: 3, share: 20, changePercent: -33, shareChangePoints: -10 },
+];
+feedPage.context.statsInput = {
+  period: "7", fromDate: "2026-11-10", toDate: "2026-11-16", expectedDays: 7, completedDays: 7,
+  isReady: true, areCategoriesReady: true, isCategoryComparisonReady: true, arePublisherCategoriesReady: true,
+  total: 10, previousTotal: 10, dailyAverage: 10 / 7, todayCount: 0, trend: [],
+  categories: statsCategories, publishers: [{ publisher: "Publisher", count: 10, share: 100 }],
+  publisherCategories: [{ publisher: "Publisher", total: 10, categories: statsCategories }],
+};
+vm.runInContext('renderCollectionStatistics(statsInput);', feedPage.context);
+const statsHtml = feedPage.html("#statisticsContent");
+assert.doesNotMatch(statsHtml, />생활\/건강<|>지역</);
+assert.match(statsHtml, /전체 수집 기사/);
+assert.match(statsHtml, /40(?:\.0)?%/);
+assert.match(statsHtml, />10건</);
+assert.equal(feedPage.context.statsInput.categories.length, 3);
 
 const dailyOnly = render([], daily, null);
 assert.ok(dailyOnly.html("#categorySummary").includes(dailyData.categories.find((item) => item.category === "정치/정책").summary));
@@ -178,4 +242,4 @@ assert.equal(
   vm.runInContext('getSummaryProviderLabel({ provider: "openai", model: "GPT test" })', labels.context),
   "AI \uC694\uC57D \u00B7 GPT test",
 );
-console.log("PASS: saved daily/weekly summaries across 9 categories, missing feeds, independent responses, empty state, archived links, local fallback and summary provider labels");
+console.log("PASS: saved daily/weekly summaries across 7 visible categories, legacy headline search and statistics, missing feeds, independent responses, empty state, archived links, local fallback and summary provider labels");

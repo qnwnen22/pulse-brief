@@ -76,11 +76,21 @@ function getVisibleIssues() {
   const query = (searchInput?.value || "").trim().toLowerCase();
   return issues.filter((issue) => {
     const matchesFilter = activeFilter === "전체" || issue.category === activeFilter;
-    const publisherText = getPublisherNames(issue).join(" ");
-    const relatedText = (issue.relatedLinks || []).map((link) => `${link.title} ${link.source} ${link.publisher || ""}`).join(" ");
-    const text = `${issue.title} ${issue.category} ${issue.source} ${publisherText} ${issue.summary} ${relatedText} ${issue.keywords.join(" ")}`.toLowerCase();
+    let matchesQuery;
+    if (!isVisiblePublicCategory(issue.category)) {
+      // Preserve deliberate headline search in the existing feed window, but not discovery.
+      matchesQuery = Boolean(query) && [issue.title, ...(issue.relatedLinks || []).map(link => link.title)]
+        .some(title => String(title || "").toLowerCase().includes(query));
+    } else if (!query) {
+      matchesQuery = true;
+    } else {
+      const publisherText = getPublisherNames(issue).join(" ");
+      const relatedText = (issue.relatedLinks || []).map((link) => `${link.title} ${link.source} ${link.publisher || ""}`).join(" ");
+      const text = `${issue.title} ${issue.category} ${issue.source} ${publisherText} ${issue.summary} ${relatedText} ${issue.keywords.join(" ")}`.toLowerCase();
+      matchesQuery = text.includes(query);
+    }
     return matchesFilter
-      && (!query || text.includes(query))
+      && matchesQuery
       && matchesDateFilter(issue)
       && matchesPublisherFilter(issue)
       && matchesArticleCountFilter(issue)
@@ -114,7 +124,7 @@ function renderNews() {
       <div class="signal-art" aria-hidden="true"></div>
       <div>
         <div class="card-meta">
-          <span class="badge">${escapeHtml(issue.category)}</span>
+          ${isVisiblePublicCategory(issue.category) ? `<span class="badge">${escapeHtml(issue.category)}</span>` : ""}
           <span>${escapeHtml(issue.source)}</span>
           <span>${formatIssueTime(issue)}</span>
         </div>

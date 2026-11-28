@@ -210,6 +210,10 @@ function renderPublisherTrendSection(data) {
   </section>`;
 }
 
+function visibleStatisticsCategories(categories) {
+  return (categories ?? []).filter(item => isVisiblePublicCategory(item.category));
+}
+
 function renderCategoryComparison(data) {
   const ready = data.period !== "all" && data.isReady && data.areCategoriesReady && data.isCategoryComparisonReady;
   let status = "직전 기간의 카테고리 집계가 부족합니다.";
@@ -218,7 +222,7 @@ function renderCategoryComparison(data) {
   } else if (!data.isReady || !data.areCategoriesReady) {
     status = "현재 기간의 카테고리 집계 완료 후 표시됩니다.";
   }
-  const rows = ready ? data.categories.map(item => `<tr>
+  const rows = ready ? visibleStatisticsCategories(data.categories).map(item => `<tr>
     <th scope="row">${escapeHtml(item.category)}</th>
     <td data-label="현재 기사">${statisticsNumber(item.count)}건</td>
     <td data-label="직전 기사">${statisticsNumber(item.previousCount)}건</td>
@@ -237,7 +241,7 @@ function renderCategoryComparison(data) {
             <tbody>${rows}</tbody>
           </table>
         </div>
-        <p class="statistics-meta">직전 기사 수가 0건이면 증감률은 제외합니다. 어느 기간이든 전체 기사 수가 0건이면 비중 변화는 제외합니다.</p>`}
+        <p class="statistics-meta">비중 변화는 각 기간의 전체 수집 기사 기준입니다. 직전 기사 수가 0건이면 증감률은 제외하고, 어느 기간이든 전체 기사 수가 0건이면 비중 변화는 제외합니다.</p>`}
   </section>`;
 }
 
@@ -374,7 +378,7 @@ function renderPublisherCategoryDetail(data) {
     id: "publisher-category",
     label: "카테고리",
     labelKey: "category",
-    items: row.categories,
+    items: visibleStatisticsCategories(row.categories),
     isReady: true
   });
   return `<p class="statistics-meta">${escapeHtml(row.publisher)} · ${statisticsNumber(row.total)}건</p>${table}`;
@@ -392,14 +396,14 @@ function renderPublisherCategories(data) {
   } else if (!rows.length) {
     content = '<p class="statistics-status">해당 기간에 수집된 기사가 없습니다.</p>';
   } else {
-    content = `${renderPublisherCategoryMatrix(rows, data.categories)}
+    content = `${renderPublisherCategoryMatrix(rows, visibleStatisticsCategories(data.categories))}
       <div id="publisherCategoryDetail" class="publisher-category-detail">${renderPublisherCategoryDetail(data)}</div>`;
   }
 
   return `<section class="statistics-section" aria-labelledby="publisher-category-title">
     <div class="section-head compact"><h2 id="publisher-category-title">언론사 × 카테고리 분포</h2>${ready && rows.length ? renderStatisticsSelect("statisticsCrossPublisher", "언론사", statisticsCrossPublisher, rows.map(row => ({ value: row.publisher, label: row.publisher })), "publisher-category-control") : ""}</div>
     ${content}
-    <p class="statistics-meta">비중은 각 언론사에서 수집된 기사 내 분야별 비율입니다. 제목·RSS 요약 기준의 자동 분류이며 언론사의 공식 분야 구분과 다를 수 있습니다.</p>
+    <p class="statistics-meta">표시하지 않는 분야도 포함한 각 언론사의 전체 수집 기사를 기준으로 비중을 계산합니다. 제목·RSS 요약 기준의 자동 분류이며 언론사의 공식 분야 구분과 다를 수 있습니다.</p>
   </section>`;
 }
 
@@ -478,10 +482,10 @@ function renderCollectionStatistics(data) {
         title: "카테고리 비중",
         label: "카테고리",
         labelKey: "category",
-        items: data.categories || [],
+        items: visibleStatisticsCategories(data.categories),
         isReady: ready && data.areCategoriesReady,
         pendingText: `카테고리 집계 중 · ${statisticsNumber(data.categoryCompletedDays || 0)} / ${statisticsNumber(data.expectedDays)}일 완료`,
-        note: "제목·RSS 요약 자동 분류. 기사당 카테고리 하나를 반영하며 뉴스 검색의 이슈 단위 분류와 다를 수 있습니다."
+        note: "표시하지 않는 분야도 포함한 전체 수집 기사를 기준으로 한 비중입니다. 제목·RSS 요약 기준 자동 분류로, 뉴스 검색의 이슈 단위 분류와 다를 수 있습니다."
       })}
     </div>
     ${renderCategoryComparison(data)}

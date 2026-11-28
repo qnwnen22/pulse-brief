@@ -140,7 +140,8 @@ function getSummaryProviderLabel(summary) {
 }
 
 function getCategoryIssues(category) {
-  return category === "전체" ? issues : issues.filter((issue) => issue.category === category);
+  return issues.filter(issue => isVisiblePublicCategory(issue.category)
+    && (category === "전체" || issue.category === category));
 }
 
 function initializeSummaryTabs() {
@@ -210,7 +211,7 @@ function renderSummaries() {
     ...(context.summary?.categories || []),
     ...(context.summary?.topIssues || []),
     ...context.items
-  ].map(item => item.category).filter(Boolean));
+  ].map(item => item.category).filter(category => category && isVisiblePublicCategory(category)));
   const categories = preferredCategories.filter(category => availableCategories.has(category));
   const extraCategories = [...availableCategories]
     .filter(category => !categories.includes(category))
