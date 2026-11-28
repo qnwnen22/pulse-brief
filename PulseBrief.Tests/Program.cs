@@ -119,6 +119,7 @@ try
     Check(failedStats!["message"]!.GetValue<string>() != "Fixture cache unavailable", "Statistics errors leaked internal exception details.");
     collectionStore.FailReads = false;
     await CollectionStatisticsTests.RunAsync(Check);
+    await RssCategoryRetirementTests.RunAsync(Check);
     var briefs = await Request(client, "GET", "/api/briefs", 200);
     Check(briefs!.AsArray().Count == 1 && briefs[0]!["relatedLinks"]!.AsArray().Count == 1, "Brief mapping changed.");
     foreach (var url in new[] { "/api/daily-summary", "/api/weekly-summary" })

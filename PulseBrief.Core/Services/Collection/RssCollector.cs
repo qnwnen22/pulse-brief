@@ -9,9 +9,11 @@ namespace PulseBrief;
 public sealed partial class RssCollector(HttpClient httpClient)
 {
     /// <summary>여러 RSS 피드 URL을 순회하며 수집 가능한 기사 목록을 반환합니다.</summary>
-    public async Task<List<Article>> FetchAsync(IReadOnlyList<string> feedUrls, CancellationToken cancellationToken)
+    public async Task<(List<Article> Articles, int CategoryExcludedCount)> FetchAsync(
+        IReadOnlyList<string> feedUrls, bool excludeRetiredCategories, CancellationToken cancellationToken)
     {
         var articles = new List<Article>();
+        var categoryExcludedCount = 0;
 
         foreach (var feedUrl in feedUrls)
         {
@@ -23,7 +25,7 @@ public sealed partial class RssCollector(HttpClient httpClient)
                 response.EnsureSuccessStatusCode();
 
                 var xml = await response.Content.ReadAsStringAsync(cancellationToken);
-                articles.AddRange(Parse(xml, feedUrl));
+                articles.AddRange(Parse(xml, feedUrl, excludeRetiredCategories, () => categoryExcludedCount++));
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -31,11 +33,12 @@ public sealed partial class RssCollector(HttpClient httpClient)
             }
         }
 
-        return articles;
+        return (articles, categoryExcludedCount);
     }
 
     /// <summary>RSS 또는 Atom XML 문자열에서 기사 항목을 파싱합니다.</summary>
-    private static IEnumerable<Article> Parse(string xml, string feedUrl)
+    private static IEnumerable<Article> Parse(
+        string xml, string feedUrl, bool excludeRetiredCategories, Action recordCategoryExclusion)
     {
         var document = XDocument.Parse(xml, LoadOptions.PreserveWhitespace);
         var source = TextCleaner.Clean(document.Root?.Element("channel")?.Element("title")?.Value)
@@ -65,13 +68,21 @@ public sealed partial class RssCollector(HttpClient httpClient)
                 ElementValue(item, "author")
                 ?? ElementValue(item, "creator")
                 ?? ElementValue(item, "dc:creator"));
-            var imageUrl = ExtractImageUrl(item, url);
-            var publishedRaw = ElementValue(item, "pubDate") ?? ElementValue(item, "published") ?? ElementValue(item, "updated");
-            var publishedAt = DateTimeOffset.TryParse(publishedRaw, out var parsed)
-                ? parsed
-                : DateTimeOffset.UtcNow;
+            var explicitPublication = ElementValue(item, "pubDate") ?? ElementValue(item, "published");
+            var effectivePublication = explicitPublication ?? ElementValue(item, "updated");
+            DateTimeOffset? rssPublishedAt = DateTimeOffset.TryParse(effectivePublication, out var parsed) ? parsed : null;
 
             if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(url)) continue;
+            if (excludeRetiredCategories && explicitPublication is not null
+                && PublicationHasTimeZoneRegex().IsMatch(explicitPublication)
+                && RssCategoryRetirement.ShouldExclude(title, summary, rssPublishedAt))
+            {
+                recordCategoryExclusion();
+                continue;
+            }
+
+            var imageUrl = ExtractImageUrl(item, url);
+            var publishedAt = rssPublishedAt ?? DateTimeOffset.UtcNow;
 
             yield return new Article
             {
@@ -144,6 +155,9 @@ public sealed partial class RssCollector(HttpClient httpClient)
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(source));
         return Convert.ToHexString(bytes).ToLowerInvariant();
     }
+
+    [GeneratedRegex(@"(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PublicationHasTimeZoneRegex();
 
     [GeneratedRegex("<img[^>]+src=[\"'](?<url>[^\"']+)[\"']", RegexOptions.IgnoreCase)]
     private static partial Regex ImgSourceRegex();

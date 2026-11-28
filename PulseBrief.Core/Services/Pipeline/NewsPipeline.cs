@@ -16,6 +16,8 @@ public sealed class NewsPipeline(
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly int _processingArticleLimit = Math.Clamp(configuration.GetValue("Pipeline:ProcessingArticleLimit", 5000), 500, 20000);
 
+    private readonly bool _excludeRetiredCategories = configuration.GetValue("Pipeline:ExcludeRetiredCategories", true);
+
     /// <summary>뉴스 수집 파이프라인을 한 번 실행하고 수집/저장/그룹화 결과를 반환합니다.</summary>
     public async Task<PipelineResult> RunAsync(CancellationToken cancellationToken = default)
     {
@@ -25,7 +27,7 @@ public sealed class NewsPipeline(
         try
         {
             var feeds = await paths.ReadFeedUrlsAsync();
-            var fetched = await rssCollector.FetchAsync(feeds, cancellationToken);
+            var (fetched, categoryExcludedCount) = await rssCollector.FetchAsync(feeds, _excludeRetiredCategories, cancellationToken);
             await store.UpsertArticlesAsync(fetched);
             var articles = await store.ReadRecentArticlesAsync(_processingArticleLimit);
 
@@ -50,11 +52,12 @@ public sealed class NewsPipeline(
                 }, CancellationToken.None);
             }
 
-            var result = new PipelineResult(fetched.Count, articles.Count, enriched.Count, DateTimeOffset.UtcNow);
+            var result = new PipelineResult(fetched.Count + categoryExcludedCount, articles.Count, enriched.Count, DateTimeOffset.UtcNow);
             pipelineRunTracker.MarkCompleted(runId, result);
             await operationalLog.RecordAsync("info", "pipeline_completed", "News pipeline completed.", new
             {
                 result.FetchedCount,
+                categoryExcludedCount,
                 result.ArticleCount,
                 result.GroupCount,
                 todayArticleCount = newsStats?.TodayArticleCount,
